@@ -75,6 +75,39 @@ export interface ServerMonitoring {
     push: { host: string; last_up: boolean | null; last_error: string | null; pushed_at: string | null } | null;
 }
 
+export type EventSeverity = 'crash' | 'error' | 'warning';
+export type EventSource = 'crash-report' | 'log' | 'console' | 'monitor' | 'alert';
+
+export interface LiveResources {
+    state: string;
+    suspended: boolean;
+    cpu: number;
+    memory_bytes: number;
+    disk_bytes: number;
+    rx_bytes: number;
+    tx_bytes: number;
+    uptime_ms: number;
+}
+
+export interface MonitoringEvent {
+    id: string;
+    severity: EventSeverity;
+    source: EventSource;
+    label: string;
+    message: string;
+    at: string | null;
+    count: number;
+    details: string[];
+}
+
+export interface ServerLive {
+    checked_at: string;
+    resources: LiveResources | null;
+    events: MonitoringEvent[];
+    counts: Record<EventSeverity, number>;
+    notice: string | null;
+}
+
 export interface Freshness {
     at: string | null;
     ok: boolean;
@@ -172,6 +205,7 @@ const admin = '/api/admin/extensions/monitoring';
 export const keys = {
     server: (id: string) => ['monitoring', 'server', id] as const,
     history: (id: string, range: Range) => ['monitoring', 'history', id, range] as const,
+    live: (id: string) => ['monitoring', 'live', id] as const,
     adminHistory: (id: number, range: Range) => ['monitoring', 'admin-history', id, range] as const,
     channels: ['monitoring', 'channels'] as const,
     admin: ['monitoring', 'admin'] as const,
@@ -180,6 +214,7 @@ export const keys = {
 
 export const getServer = async (id: string) => (await http.get<ServerMonitoring>(server(id))).data;
 export const getHistory = async (id: string, range: Range) => (await http.get<History>(`${server(id)}/history`, { params: { range } })).data;
+export const getLive = async (id: string) => (await http.get<ServerLive>(`${server(id)}/live`)).data;
 export const saveServerRule = async (id: string, rule: RuleInput, ruleId?: number) =>
     (ruleId ? await http.put<ServerMonitoring>(`${server(id)}/rules/${ruleId}`, rule) : await http.post<ServerMonitoring>(`${server(id)}/rules`, rule)).data;
 export const deleteServerRule = async (id: string, ruleId: number) => (await http.delete<ServerMonitoring>(`${server(id)}/rules/${ruleId}`)).data;

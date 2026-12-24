@@ -1,6 +1,7 @@
 import { Button, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, NamedIcon, Spinner, Tooltip, httpErrorToHuman } from '@pterodactyl/sdk';
 import type { History, Range } from '../api';
 import { formatBytes, formatMiB, formatTime } from '../lib/format';
+import { mergeLivePoint, type LiveSnapshot } from '../lib/live';
 import AreaChart from './AreaChart';
 import ChartBlock from './ChartBlock';
 
@@ -16,16 +17,19 @@ interface Props {
     error: unknown;
     range: Range;
     onRange: (range: Range) => void;
+    live?: LiveSnapshot | null;
 }
 
-export default function HistoryCharts({ history, error, range, onRange }: Props) {
+export default function HistoryCharts({ history, error, range, onRange, live = null }: Props) {
+    const display = history ? mergeLivePoint(history, live) : undefined;
+
     return (
         <div className='mon:grid mon:grid-cols-1 mon:gap-4'>
             <div className='mon:flex mon:flex-col mon:gap-3 mon:sm:flex-row mon:sm:items-center mon:sm:justify-between'>
                 <p className='mon:min-w-0 mon:text-sm mon:text-muted-foreground mon:empty:hidden'>
-                    {history?.uptime != null && (
+                    {display?.uptime != null && (
                         <>
-                            <span className='mon:font-medium mon:text-foreground'>{history.uptime.toFixed(2)}%</span> uptime in the last {RANGES.find((item) => item.value === range)?.label}
+                            <span className='mon:font-medium mon:text-foreground'>{display.uptime.toFixed(2)}%</span> uptime in the last {RANGES.find((item) => item.value === range)?.label}
                         </>
                     )}
                 </p>
@@ -43,48 +47,56 @@ export default function HistoryCharts({ history, error, range, onRange }: Props)
                     )}
                 </div>
             </div>
-            {!history ? (
+            {!display ? (
                 error ? <p className='mon:text-sm mon:text-destructive'>{httpErrorToHuman(error)}</p> : <Spinner centered size={Spinner.Size.LARGE} />
-            ) : history.uptime === null ? (
+            ) : display.uptime === null ? (
                 <Empty>
                     <EmptyHeader>
                         <EmptyMedia variant='icon'>
                             <NamedIcon name='chart-area' />
                         </EmptyMedia>
-                        <EmptyTitle>No samples yet</EmptyTitle>
-                        <EmptyDescription>The first one arrives within a few minutes.</EmptyDescription>
+                        <EmptyTitle>{live ? 'No historical samples yet' : 'No samples yet'}</EmptyTitle>
+                        <EmptyDescription>
+                            {live
+                                ? `Historical samples arrive every ${display.interval === 1 ? 'minute' : `${display.interval} minutes`}. Live telemetry is shown above.`
+                                : 'The first one arrives within a few minutes.'}
+                        </EmptyDescription>
                     </EmptyHeader>
                 </Empty>
             ) : (
                 <>
-                    <UptimeStrip history={history} />
-                    <Charts history={history} />
+                    <UptimeStrip history={display} />
+                    <Charts history={display} live={live} />
                 </>
             )}
         </div>
     );
 }
 
-function Charts({ history }: { history: History }) {
+function Charts({ history, live }: { history: History; live: LiveSnapshot | null }) {
     const times = history.points.map((point) => point.t);
     const values = (key: 'cpu' | 'memory' | 'disk' | 'rx' | 'tx') => history.points.map((point) => point[key]);
     const { limits } = history;
+    const running = live?.state === 'running';
 
     return (
         <div className='mon:grid mon:grid-cols-1 mon:gap-4 mon:lg:grid-cols-2'>
-            <ChartBlock title='CPU Load'>
+            <ChartBlock title='CPU Load' legend={running && live ? <span className='mon:text-xs mon:font-medium mon:text-foreground'>{`${live.cpu.toFixed(1)}%`}</span> : undefined}>
                 <AreaChart times={times} series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-1)', values: values('cpu') }]} max={limits.cpu || undefined} format={(value) => (value === 0 ? '0%' : `${value.toFixed(value >= 10 ? 0 : 1)}%`)} />
             </ChartBlock>
-            <ChartBlock title='Memory'>
+            <ChartBlock title='Memory' legend={running && live ? <span className='mon:text-xs mon:font-medium mon:text-foreground'>{formatBytes(live.memoryBytes)}</span> : undefined}>
                 <AreaChart times={times} series={[{ key: 'memory', label: 'Memory', color: 'var(--chart-1)', values: values('memory') }]} max={limits.memory || undefined} format={formatMiB} />
             </ChartBlock>
-            <ChartBlock title='Disk'>
+            <ChartBlock title='Disk' legend={live ? <span className='mon:text-xs mon:font-medium mon:text-foreground'>{formatBytes(live.diskBytes)}</span> : undefined}>
                 <AreaChart times={times} series={[{ key: 'disk', label: 'Disk', color: 'var(--chart-1)', values: values('disk') }]} max={limits.disk || undefined} format={formatMiB} />
             </ChartBlock>
             <ChartBlock
                 title='Network'
                 legend={
                     <>
+                        {running && live && live.rxRate !== null && live.txRate !== null && (
+                            <span className='mon:text-xs mon:font-medium mon:text-foreground'>{`${formatBytes(live.rxRate)}/s · ${formatBytes(live.txRate)}/s`}</span>
+                        )}
                         <Tooltip content='Inbound'>
                             <span className='mon:text-chart-2'>
                                 <NamedIcon name='cloud-download' className='mon:h-4 mon:w-4' />

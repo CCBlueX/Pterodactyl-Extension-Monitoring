@@ -7,6 +7,7 @@ namespace Monitoring\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Monitoring\Http\History;
+use Monitoring\Http\Live;
 use Monitoring\Http\RuleInput;
 use Monitoring\Models\Alert;
 use Monitoring\Models\Push;
@@ -17,7 +18,7 @@ use Pterodactyl\Models\Server;
 
 final class ServerController
 {
-    public function __construct(private readonly History $history, private readonly Settings $settings) {}
+    public function __construct(private readonly History $history, private readonly Live $live, private readonly Settings $settings) {}
 
     public function index(Request $request, Server $server): JsonResponse
     {
@@ -50,6 +51,13 @@ final class ServerController
         $this->authorize($request, $server, 'read');
 
         return new JsonResponse($this->history->for($server, (string) $request->query('range', '24h')));
+    }
+
+    public function live(Request $request, Server $server): JsonResponse
+    {
+        $this->authorize($request, $server, 'read');
+
+        return new JsonResponse($this->live->for($server));
     }
 
     public function storeRule(Request $request, Server $server): JsonResponse
